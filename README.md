@@ -13,6 +13,10 @@ A curated cheatsheet of genomics command-line one-liners I actually reach for. C
 - [BED & intervals](#bed--intervals)
 - [awk / text](#awk--text)
 - [Parallel & HPC](#parallel--hpc)
+- [GTF / GFF & annotation](#gtf--gff--annotation)
+- [Single-cell & scATAC](#single-cell--scatac)
+- [R quickies](#r-quickies)
+- [Python (scanpy / pysam)](#python-scanpy--pysam)
 
 ## FASTQ
 
@@ -130,6 +134,70 @@ parallel -j4 --joblog jobs.log 'samtools flagstat {} > {.}.flagstat' ::: *.bam
 
 # Submit one SLURM job per sample from a sample list
 while read s; do sbatch --job-name="$s" run.sh "$s"; done < samples.txt
+```
+
+## GTF / GFF & annotation
+
+```bash
+# Count genes in a GTF
+awk -F'\t' '$3=="gene"' "$GTF" | wc -l
+
+# All unique gene names (GENCODE/Ensembl-style attributes)
+grep -oP 'gene_name "\K[^"]+' "$GTF" | sort -u
+
+# GTF exons -> BED (0-based, half-open)
+awk -F'\t' '$3=="exon"{print $1"\t"$4-1"\t"$5}' "$GTF" | sort -k1,1 -k2,2n
+
+# Total exonic bp for one gene
+awk -F'\t' -v g='MYH7' '$3=="exon" && $0 ~ "gene_name \""g"\""{s+=$5-$4+1} END{print s}' "$GTF"
+```
+
+## Single-cell & scATAC
+
+```bash
+# Number of cell barcodes in a 10x output
+zcat barcodes.tsv.gz | wc -l
+
+# Matrix Market header: features, cells, nonzeros
+zcat matrix.mtx.gz | sed -n '3p'
+
+# scATAC fragments per barcode, top 20 (fragments.tsv: chrom start end barcode count)
+zcat fragments.tsv.gz | awk '{print $4}' | sort | uniq -c | sort -k1,1nr | head -20
+
+# Index a bgzipped fragments file, then pull one locus fast
+tabix -p bed fragments.tsv.gz && tabix fragments.tsv.gz chr1:1000000-1100000 | wc -l
+
+# Count unique barcodes seen in a fragments file
+zcat fragments.tsv.gz | cut -f4 | sort -u | wc -l
+```
+
+## R quickies
+
+```bash
+# Fast read + summary + dimensions of a big TSV
+Rscript -e 'x <- data.table::fread("data.tsv"); print(summary(x)); cat("dim:", dim(x), "\n")'
+
+# Quick histogram straight to PNG (no interactive session)
+Rscript -e 'v <- scan("vals.txt"); png("hist.png"); hist(v, breaks=50); dev.off()'
+
+# BH-adjust a column of p-values; how many pass 0.05?
+Rscript -e 'p <- scan("pvals.txt"); cat(sum(p.adjust(p, "BH") < 0.05), "of", length(p), "\n")'
+```
+
+## Python (scanpy / pysam)
+
+```bash
+# Shape of an .h5ad without loading it fully (backed mode)
+python -c 'import anndata as ad; print(ad.read_h5ad("x.h5ad", backed="r").shape)'
+
+# Peek an AnnData: object summary + obs columns
+python -c 'import scanpy as sc; a = sc.read_h5ad("x.h5ad"); print(a); print(list(a.obs.columns))'
+
+# Count reads in a BAM region with pysam
+python -c 'import pysam; print(pysam.AlignmentFile("in.bam").count(contig="chr1", start=0, end=1_000_000))'
+
+# Mean total counts per cell from an h5ad
+python -c 'import scanpy as sc, numpy as np; a = sc.read_h5ad("x.h5ad"); print(np.asarray(a.X.sum(1)).mean())'
 ```
 
 ## Contributing
